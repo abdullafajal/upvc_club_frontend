@@ -55,12 +55,23 @@
     const dock = $(".dock");
     let lastY = window.scrollY;
     const darkHeads = $$("[data-header-dark]");
+    // Page positions of the dark sections, measured once (and on resize / ScrollTrigger refresh),
+    // so scrolling never forces a layout just to pick the header colour.
+    let darkSpans = [], headMid = 38;
+    const measureDark = () => {
+      headMid = ((header && header.offsetHeight) || 76) / 2;
+      darkSpans = darkHeads.map((d) => { const r = d.getBoundingClientRect(); return [r.top + window.scrollY, r.bottom + window.scrollY]; });
+    };
+    measureDark();
+    window.addEventListener("resize", measureDark);
+    window.addEventListener("load", measureDark);
+    if (window.ScrollTrigger) ScrollTrigger.addEventListener("refresh", measureDark);
     const onScroll = () => {
       const y = window.scrollY;
       // light header text while it sits over a dark section (incl. at the very top of the page)
-      if (header && darkHeads.length) {
-        const mid = (header.offsetHeight || 76) / 2;
-        header.classList.toggle("on-dark", darkHeads.some((d) => { const r = d.getBoundingClientRect(); return r.top <= mid && r.bottom > mid; }));
+      if (header && darkSpans.length) {
+        const at = y + headMid;
+        header.classList.toggle("on-dark", darkSpans.some(([t, b]) => t <= at && b > at));
       }
       const down = y > lastY && y > 120;
       if (header) {
@@ -241,7 +252,7 @@
       el.classList.add("fill-words");
       const words = wrapWords(el);
       gsap.to(words, {
-        color: getComputedStyle(el).color, stagger: 0.1, ease: "none",
+        opacity: 1, stagger: 0.1, ease: "none",
         scrollTrigger: { trigger: el, start: "top 80%", end: "bottom 45%", scrub: 0.6 },
       });
     });
@@ -278,8 +289,9 @@
     const media = $(".hero-media", wrap);
     const img = $("img", media);
     const cap = $(".hero-media-caption", media);
-    const tl = gsap.timeline({ scrollTrigger: { trigger: wrap, start: "top 85%", end: "bottom bottom", scrub: 0.8 } });
-    tl.fromTo(media, { clipPath: "inset(10% 6% 10% 6% round 32px)" }, { clipPath: "inset(0% 0% 0% 0% round 0px)", ease: "none" }, 0)
+    const tl = gsap.timeline({ scrollTrigger: { trigger: wrap, start: "top 85%", end: "bottom bottom", scrub: 0.8,
+      onUpdate: (st) => media.classList.toggle("is-full", st.progress > 0.96) } });
+    tl.fromTo(media, { scale: 0.86 }, { scale: 1, ease: "none" }, 0)
       .fromTo(img, { scale: 1.25 }, { scale: 1, ease: "none" }, 0);
     if (cap) gsap.from(cap.children, { y: 60, opacity: 0, stagger: 0.1, duration: 1, ease: "expo.out", scrollTrigger: { trigger: wrap, start: "center 70%", once: true } });
   }
@@ -323,6 +335,14 @@
     /* header colours over dark sections are handled in initChrome */
   }
 
+  /* Looping CSS animations (hotspot pings, scroll hint, status pulses) only run while their
+     section is on screen; otherwise the browser keeps ticking them every frame. */
+  function pauseOffscreenAnimations() {
+    if (!("IntersectionObserver" in window)) return;
+    const io = new IntersectionObserver((ents) => ents.forEach((en) => en.target.classList.toggle("is-offscreen", !en.isIntersecting)));
+    $$("main > section, .hero, footer").forEach((el) => io.observe(el));
+  }
+
   /* Velocity-reactive marquee */
   function initMarquees() {
     $$(".marquee").forEach((m) => {
@@ -334,23 +354,34 @@
       for (let i = 0; i < 3; i++) track.appendChild(item.cloneNode(true));
       if (!hasGSAP || reduced) return;
       const reverse = m.dataset.direction === "right";
-      let x = 0, dir = reverse ? 1 : -1, speed = parseFloat(m.dataset.speed || 1);
-      const width = () => item.getBoundingClientRect().width;
-      let w = width();
-      window.addEventListener("resize", () => (w = width()));
-      let boost = 0;
-      if (lenis) lenis.on("scroll", (e) => {
-        boost = Math.min(12, Math.abs(e.velocity) * 0.6);
-        if (e.direction) dir = (reverse ? 1 : -1) * (e.direction < 0 ? -1 : 1);
-      });
-      gsap.ticker.add((t, dt) => {
-        const v = (1 + boost) * speed * (dt / 16.67) * 1.1;
-        boost *= 0.92;
-        x += dir * v;
-        if (x <= -w) x += w;
-        if (x > 0) x -= w;
-        track.style.transform = `translate3d(${x}px,0,0)`;
-      });
+      const speed = parseFloat(m.dataset.speed || 1);
+      // A compositor-driven animation: the browser moves the track on the GPU, so no JavaScript or
+      // style work runs every frame. Scrolling only nudges its playback rate.
+      let anim = null;
+      const build = () => {
+        const w = item.getBoundingClientRect().width;
+        if (!w || !track.animate) return;
+        const t = anim ? anim.currentTime : 0;
+        if (anim) anim.cancel();
+        const from = reverse ? -w : 0, to = reverse ? 0 : -w;
+        anim = track.animate([{ transform: `translate3d(${from}px,0,0)` }, { transform: `translate3d(${to}px,0,0)` }],
+          { duration: (w / (66 * speed)) * 1000, iterations: Infinity, easing: "linear" });
+        anim.currentTime = t || 0;
+      };
+      build();
+      let rt = 0;
+      window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(build, 200); });
+      if ("IntersectionObserver" in window) new IntersectionObserver((ents) => ents.forEach((en) => { if (anim) en.isIntersecting ? anim.play() : anim.pause(); })).observe(m);
+      if (lenis) {
+        let settle = 0;
+        lenis.on("scroll", (e) => {
+          if (!anim) return;
+          const boost = 1 + Math.min(8, Math.abs(e.velocity) * 0.4);
+          anim.playbackRate = (e.direction < 0 ? -1 : 1) * boost;
+          clearTimeout(settle);
+          settle = setTimeout(() => { anim.playbackRate = anim.playbackRate < 0 ? -1 : 1; }, 160);
+        });
+      }
     });
   }
 
@@ -411,29 +442,85 @@
     /* [data-intro] elements are animated in CSS */
   }
 
-  /* Phone demo on homepage: animated swatches + scan line */
-  function initPhoneDemo() {
-    const phone = $(".phone[data-demo]");
-    if (!phone || !window.UPVCFrames) return;
-    const win = $(".phone-win", phone);
-    const sw = $$(".phone-swatches i", phone);
-    const finishes = ["white", "anthracite", "golden-oak", "black", "walnut"];
-    let i = 0;
-    const paint = () => {
-      win.innerHTML = UPVCFrames.svg("sliding-window", { finish: finishes[i % finishes.length], glass: "clear" });
-      sw.forEach((s, k) => s.classList.toggle("on", k === i % finishes.length));
-      i++;
+  /* Homepage "Try at Home" teaser: before / after slider with style and frame colour pickers.
+     Images are pre-rendered (see _tools/viz-render/teaser.mjs) and load only when picked. */
+  function initTryTeaser() {
+    const root = $("[data-try]");
+    if (!root) return;
+    const ba = $("[data-ba]", root), range = $(".ba-range", root);
+    const after = $(".ba-after", root), before = $(".ba-before", root);
+    const swatchBox = $("[data-swatches]", root), finishName = $("[data-finish-name]", root);
+    const cam = $("[data-try-cam]", root), sample = $("[data-try-sample]", root);
+    const v = root.dataset.v || "";
+    const FINISHES = {
+      "casement-window": ["white", "anthracite", "black", "golden-oak", "walnut"],
+      "sliding-door": ["white", "anthracite", "black", "golden-oak", "walnut"],
+      shower: ["silver", "black", "champagne"],
+      partition: ["black", "white", "anthracite", "silver"],
     };
-    paint();
-    let timer = null;
-    const start = () => { if (!timer) timer = setInterval(paint, 1600); };
-    const stop = () => { clearInterval(timer); timer = null; };
-    if ("IntersectionObserver" in window) {
-      new IntersectionObserver((ents) => ents.forEach((e) => (e.isIntersecting ? start() : stop()))).observe(phone);
-    } else start();
-    if (hasGSAP && !reduced) {
-      gsap.fromTo($(".phone-scan", phone), { top: "8%" }, { top: "92%", duration: 2.4, ease: "sine.inOut", repeat: -1, yoyo: true });
-      gsap.fromTo(phone, { rotate: -8, y: 120 }, { rotate: 4, y: -40, ease: "none", scrollTrigger: { trigger: phone, start: "top bottom", end: "bottom top", scrub: true } });
+    const NAMES = { "casement-window": "casement window", "sliding-door": "sliding door", shower: "shower enclosure", partition: "glass partition" };
+    const finishInfo = (id) => (window.UPVCFrames && UPVCFrames.FINISHES.find((f) => f.id === id)) || { id, name: id, fill: "#ccc", light: "#eee", edge: "#999" };
+    const url = (name) => `./assets/img/viz/teaser/${name}.webp?v=${v}`;
+    const state = { type: "casement-window", finish: "white" };
+
+    const setPos = (p) => { ba.style.setProperty("--pos", p + "%"); range.value = p; };
+    range.addEventListener("input", () => setPos(range.value));
+    range.addEventListener("pointerdown", () => ba.classList.add("is-dragging"));
+    ["pointerup", "pointercancel", "blur"].forEach((e) => range.addEventListener(e, () => ba.classList.remove("is-dragging")));
+
+    // swap an image only once the new one has loaded, so the slider never flashes empty
+    const swap = (img, src, alt) => {
+      const n = new Image();
+      n.decoding = "async";
+      n.onload = () => { img.src = src; img.alt = alt; };
+      n.src = src;
+    };
+    const swatchBg = (f) => (f.wood ? `repeating-linear-gradient(100deg, ${f.fill} 0 4px, ${f.edge} 4px 6px, ${f.light} 6px 9px)` : `linear-gradient(135deg, ${f.light}, ${f.fill} 55%, ${f.edge})`);
+    const renderSwatches = () => {
+      swatchBox.innerHTML = FINISHES[state.type].map((id) => {
+        const f = finishInfo(id);
+        return `<button type="button" class="try-swatch" data-finish="${id}" aria-label="${f.name}" aria-pressed="${id === state.finish}" style="background:${swatchBg(f)}"></button>`;
+      }).join("");
+    };
+    const update = (typeChanged) => {
+      const f = finishInfo(state.finish), label = NAMES[state.type];
+      if (typeChanged) swap(before, url(`${state.type}-empty`), "The same room before, with an empty opening");
+      swap(after, url(`${state.type}-${state.finish}`), `Room with a ${f.name.toLowerCase()} ${label} fitted`);
+      finishName.textContent = f.name;
+      $$("[data-finish]", swatchBox).forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.finish === state.finish)));
+      const q = `type=${state.type}&finish=${state.finish}`;
+      cam.href = `visualizer.html?${q}`;
+      sample.href = `visualizer.html?sample=1&${q}`;
+    };
+    $$(".try-chip", root).forEach((chip) => chip.addEventListener("click", () => {
+      if (chip.dataset.type === state.type) return;
+      $$(".try-chip", root).forEach((c) => c.setAttribute("aria-pressed", String(c === chip)));
+      state.type = chip.dataset.type;
+      if (!FINISHES[state.type].includes(state.finish)) state.finish = FINISHES[state.type][0];
+      renderSwatches();
+      update(true);
+    }));
+    swatchBox.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-finish]");
+      if (!b || b.dataset.finish === state.finish) return;
+      state.finish = b.dataset.finish;
+      update(false);
+    });
+    renderSwatches();
+    update(false);
+
+    // a one-time nudge when it first scrolls into view, so people see the line can move
+    if (hasGSAP && !reduced && "IntersectionObserver" in window) {
+      const io = new IntersectionObserver((ents) => {
+        if (!ents[0].isIntersecting) return;
+        io.disconnect();
+        const o = { p: 50 };
+        gsap.timeline({ delay: 0.4 })
+          .to(o, { p: 72, duration: 0.7, ease: "power2.inOut", onUpdate: () => setPos(o.p) })
+          .to(o, { p: 30, duration: 0.9, ease: "power2.inOut", onUpdate: () => setPos(o.p) })
+          .to(o, { p: 50, duration: 0.7, ease: "power2.inOut", onUpdate: () => setPos(o.p) });
+      }, { threshold: 0.5 });
+      io.observe(ba);
     }
   }
 
@@ -585,7 +672,8 @@
     initAnatomy();
     initTransitions();
     initMarquees();
-    initPhoneDemo();
+    pauseOffscreenAnimations();
+    initTryTeaser();
     initMagnetic();
     initCursor();
     const go = () => {

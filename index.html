@@ -34,7 +34,7 @@
     <link rel="preconnect" href="https://upvc.pythonanywhere.com" crossorigin>
     <link rel="preload" href="./assets/fonts/manrope-variable.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="./assets/fonts/material-icons-outlined-subset.woff2" as="font" type="font/woff2" crossorigin>
-    <link rel="stylesheet" href="./assets/css/site.css?v=d7a743ab3d">
+    <link rel="stylesheet" href="./assets/css/site.css?v=a822411b4b">
 
     <!-- Google Analytics, loaded after the page is idle so it never slows the first paint -->
     <script>
@@ -210,51 +210,51 @@
     <div class="hscroll-progress"><i></i></div>
 </section>
 
-<!-- TRY AT HOME (camera visualizer teaser) -->
-<section class="section dark" data-theme="dark">
-    <div class="container try-grid">
-        <div>
+<!-- TRY AT HOME (before / after teaser) -->
+<section class="section dark try-sec" data-theme="dark">
+    <div class="container try-grid" data-try data-v="a822411b4b">
+        <div class="try-copy">
             <span class="eyebrow" data-reveal>New · Try at home</span>
             <h2 class="h2 mt balance" data-split>See it on <span class="serif">your</span> wall before you buy.</h2>
-            <p class="lead mt" data-reveal>Open your phone camera, point it at a window or wall and place our windows and doors right where they'd go. Change the finish, the glass, the style — and share the photo with family.</p>
-            <ul class="feature-list" data-reveal-stagger>
-                <li data-reveal><span class="material-icons-outlined">photo_camera</span><div><h3 class="h4">Live camera preview</h3><p>Works in your browser — no app to install.</p></div></li>
-                <li data-reveal><span class="material-icons-outlined">open_with</span><div><h3 class="h4">Drag corners to fit</h3><p>Match any opening, even at an angle, with true perspective.</p></div></li>
-                <li data-reveal><span class="material-icons-outlined">palette</span><div><h3 class="h4">7 finishes · 5 glass types</h3><p>White, anthracite, oak, walnut and more.</p></div></li>
-            </ul>
-            <div class="flex wrap gap-s mt-l" data-reveal>
-                <a href="visualizer.html" class="btn btn-red magnetic"><span class="material-icons-outlined">photo_camera</span> Open camera</a>
-                <a href="visualizer.html?sample=1" class="btn btn-ghost">Try with a sample room</a>
-            </div>
+            <p class="lead mt" data-reveal>Same room, before and after. Drag the line to compare, pick a style and a frame colour, then try it on your own wall with your phone camera.</p>
         </div>
-        <div>
-            <div class="phone" data-demo aria-hidden="true">
-                <div class="phone-notch"></div>
-                <div class="phone-screen">
-                    <svg class="phone-room" viewBox="0 0 300 640" preserveAspectRatio="xMidYMid slice">
-                        <defs>
-                            <linearGradient id="pwall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d9d0c1"/><stop offset="1" stop-color="#c4b8a5"/></linearGradient>
-                            <linearGradient id="psky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8fb6d8"/><stop offset="1" stop-color="#e7d9c0"/></linearGradient>
-                        </defs>
-                        <rect width="300" height="640" fill="url(#pwall)"/>
-                        <rect x="54" y="141" width="192" height="256" fill="url(#psky)"/>
-                        <path d="M54 330 L100 290 L140 315 L190 270 L246 320 L246 397 L54 397Z" fill="#7d9a7a" opacity=".8"/>
-                        <rect y="470" width="300" height="170" fill="#a48a6c"/>
-                        <rect x="20" y="430" width="120" height="60" rx="10" fill="#5b6578"/>
-                        <rect x="210" y="380" width="14" height="100" fill="#6d5a45"/><circle cx="217" cy="370" r="30" fill="#5d7f55"/>
-                    </svg>
-                    <div class="phone-win"></div>
-                    <span class="phone-handle" style="left:18%;top:22%"></span>
-                    <span class="phone-handle" style="left:82%;top:22%"></span>
-                    <span class="phone-handle" style="left:18%;top:62%"></span>
-                    <span class="phone-handle" style="left:82%;top:62%"></span>
-                    <span class="phone-scan"></span>
-                    <div class="phone-ui">
-                        <div class="phone-swatches"><i style="background:#f3f2ee"></i><i style="background:#3b3f45"></i><i style="background:#b5773a"></i><i style="background:#1b1c1e"></i><i style="background:#5b3a22"></i></div>
-                        <div class="phone-shutter"></div>
-                    </div>
+
+        <div class="try-demo" data-reveal>
+            <div class="ba" data-ba style="--pos: 50%">
+                <img class="ba-after" src="./assets/img/viz/teaser/casement-window-white.webp?v=a822411b4b" alt="Room with a white casement window fitted" width="760" height="1013" loading="lazy" decoding="async">
+                <img class="ba-before" src="./assets/img/viz/teaser/casement-window-empty.webp?v=a822411b4b" alt="The same room before, with an empty opening" width="760" height="1013" loading="lazy" decoding="async">
+                <span class="ba-tag ba-tag-before">Before</span>
+                <span class="ba-tag ba-tag-after">After</span>
+                <span class="ba-line" aria-hidden="true"></span>
+                <span class="ba-knob" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l-6 6 6 6"/><path d="M15 6l6 6-6 6"/></svg></span>
+                <label class="sr-only" for="ba-range">Compare before and after</label>
+                <input class="ba-range" id="ba-range" type="range" min="0" max="100" value="50">
+            </div>
+
+            <div class="try-controls">
+                <div class="try-chips" role="group" aria-label="Style">
+                    <button type="button" class="try-chip" data-type="casement-window" aria-pressed="true">Window</button>
+                    <button type="button" class="try-chip" data-type="sliding-door" aria-pressed="false">Sliding door</button>
+                    <button type="button" class="try-chip" data-type="shower" aria-pressed="false">Shower</button>
+                    <button type="button" class="try-chip" data-type="partition" aria-pressed="false">Partition</button>
+                </div>
+                <div class="try-colour">
+                    <p class="try-colour-label">Frame colour: <b data-finish-name>Classic White</b></p>
+                    <div class="try-swatches" role="group" aria-label="Frame colour" data-swatches></div>
                 </div>
             </div>
+        </div>
+
+        <div class="try-actions">
+            <div class="try-cta" data-reveal>
+                <a href="visualizer.html?type=casement-window&amp;finish=white" class="btn btn-red magnetic" data-try-cam><span class="material-icons-outlined">photo_camera</span> Try it on my wall</a>
+                <a href="visualizer.html?sample=1&amp;type=casement-window&amp;finish=white" class="btn btn-ghost" data-try-sample>Try with a sample room</a>
+            </div>
+            <ul class="try-trust" data-reveal>
+                <li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>No app needed</li>
+                <li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>Free</li>
+                <li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>Photos stay on your phone</li>
+            </ul>
         </div>
     </div>
 </section>
@@ -596,7 +596,7 @@
 /* Load scripts after the first paint so they never compete with the content.
    They download in parallel and run in order; page scripts (type="text/upvc") run last. */
 (function () {
-    var shared = ["./assets/vendor/gsap.min.js", "./assets/vendor/ScrollTrigger.min.js", "./assets/vendor/SplitText.min.js", "./assets/vendor/lenis.min.js", "./assets/js/frames.js?v=d7a743ab3d", "./assets/js/api.js?v=d7a743ab3d", "./assets/js/site.js?v=d7a743ab3d"];
+    var shared = ["./assets/vendor/gsap.min.js", "./assets/vendor/ScrollTrigger.min.js", "./assets/vendor/SplitText.min.js", "./assets/vendor/lenis.min.js", "./assets/js/frames.js?v=a822411b4b", "./assets/js/api.js?v=a822411b4b", "./assets/js/site.js?v=a822411b4b"];
     function start() {
         var list = shared.concat([].map.call(document.querySelectorAll('script[type="text/upvc-src"]'), function (s) { return s.getAttribute("data-src"); }));
         var left = list.length;

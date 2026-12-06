@@ -1,0 +1,40 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>UPVC Club — Try at Home renderer</title>
+<!-- Offline tool: render.mjs opens this page in Chrome and saves what it renders. -->
+<script type="importmap">
+{ "imports": {
+  "three": "./node_modules/three/build/three.module.js",
+  "three/": "./node_modules/three/",
+  "three-mesh-bvh": "./node_modules/three-mesh-bvh/src/index.js",
+  "three-gpu-pathtracer": "./node_modules/three-gpu-pathtracer/src/index.js"
+} }
+</script>
+<script src="../../assets/js/frames.js"></script>
+<script type="module">
+  import "./frames3d.js";
+  const R = window.UPVC3D;
+  const png = (c) => c.toDataURL("image/png");
+  window.viz = {
+    types: () => UPVCFrames.TYPES.map((t) => t.id),
+    finishes: () => UPVCFrames.FINISHES.map((f) => f.id),
+    frame(type, finish, maxSide) {
+      const t = UPVCFrames.byId(UPVCFrames.TYPES, type), k = maxSide / Math.max(t.w, t.h);
+      return png(R.render(type, { finish, glass: "clear", pass: "frame", width: Math.round(t.w * k), height: Math.round(t.h * k) }));
+    },
+    mask(type, maxSide) {
+      const t = UPVCFrames.byId(UPVCFrames.TYPES, type), k = maxSide / Math.max(t.w, t.h);
+      const c = R.render(type, { finish: "white", pass: "mask", width: Math.round(t.w * k), height: Math.round(t.h * k) });
+      // white = glass → store as alpha so the site can tint it
+      const x = c.getContext("2d"), img = x.getImageData(0, 0, c.width, c.height), d = img.data;
+      for (let i = 0; i < d.length; i += 4) { const a = Math.round(d[i] * d[i + 3] / 255); d[i] = d[i + 1] = d[i + 2] = 255; d[i + 3] = a; }
+      x.putImageData(img, 0, 0);
+      return png(c);
+    },
+    async room(type, samples, light) {
+      const s = await R.sampleScene(type, { samples, light });
+      return { png: png(s.canvas), corners: s.corners.map((p) => p.map((v) => +v.toFixed(4))) };
+    },
+  };
+  document.title = "ready";
+</script>

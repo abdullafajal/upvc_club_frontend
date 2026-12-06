@@ -5,6 +5,7 @@ A modern, fast, static frontend for **UPVC Club** — premium UPVC & aluminium f
 ## Features
 
 - **Try at Home (camera visualizer)** — `visualizer.html`. Customers open their phone camera (or upload a photo / use a sample room), drag four corners onto a window or wall opening and see a window, door, balcony glazing, glass partition or jali door placed in true perspective. They can switch style, frame finish (white, anthracite, black, golden oak, walnut, silver, champagne) and glass (clear, grey, bronze, reflective, frosted), freeze the camera, capture a photo, save/share it and request a quote pre-filled with their configuration. Everything runs on the device — nothing is uploaded.
+  The homepage teaser is a before/after slider (same room, empty opening vs. fitted product) with style chips and frame-colour swatches; its buttons open the visualizer with that style and colour.
   Every product card and product page has a **Try at home** button that opens the visualizer with that product's style pre-selected.
 - **Scroll-driven motion** — Lenis smooth scrolling and GSAP ScrollTrigger: line-by-line headline reveals, a hero image that expands to full-bleed, a pinned horizontal collection scroller, word-by-word statement fill, velocity-reactive marquees, sticky stacking cards, image wipe reveals, parallax, animated counters, magnetic buttons, a custom cursor and page-transition curtains. Respects `prefers-reduced-motion`.
 - **Dynamic content** from the Django API: products, categories, featured products, portfolio, site settings (phone, email, address, images, stats), contact form with signed math CAPTCHA, and order/quotation tracking.
@@ -25,11 +26,29 @@ assets/css/visualizer.css      Try-at-Home UI
 assets/js/api.js               API client + site-settings hydration
 assets/js/site.js              smooth scroll, scroll animations, header/menu, product cards
 assets/js/frames.js            procedural SVG windows/doors (types, finishes, glass)
+assets/js/viz-rooms.js         generated: sample-room corners for Try at Home
+assets/img/viz/                pre-rendered Try at Home images: frames/ (style x finish), glass/ (masks), rooms/ (sample room per style)
+_tools/viz-render/             offline Three.js renderer for assets/img/viz (not loaded by the site)
 assets/js/visualizer.js        camera, perspective (WebGL homography), gestures, capture/share
 assets/vendor/                 gsap, ScrollTrigger, SplitText (GSAP 3.13), lenis (1.3.4)
 ```
 
 **Edit pages in `_src/`, then run `python3 build_site.py`.** The root `*.html` files are generated — commit them too, since GitHub Pages serves the repository as-is.
+
+## Try at Home images
+
+The visualizer uses photoreal images rendered once with Three.js, so visitors only download small WebP files (about 5–80 KB each, loaded on demand) and no 3D library. The sample rooms are path traced (three-gpu-pathtracer: real bounced light, soft shadows) and show real photos through the opening: Pexels 40291105 (garden) and 17113690 (city), in `_tools/viz-render/views/`. To change a product's look or a sample room, edit `_tools/viz-render/frames3d.js` and re-render (needs Google Chrome and `cwebp`):
+
+```bash
+cd _tools/viz-render
+npm install
+node render.mjs                 # everything (rooms, glass masks, frames); rooms take ~2 min each
+SAMPLES=256 node render.mjs rooms   # cleaner rooms, slower
+LIGHT=1 node render.mjs rooms       # gentler on the computer (smaller GPU chunks), slower
+node render.mjs rooms shower    # or one part, for some styles
+node teaser.mjs                 # homepage before/after images (assets/img/viz/teaser), from the renders above
+cd ../.. && python3 build_site.py
+```
 
 ## Local development
 

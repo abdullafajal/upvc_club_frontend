@@ -1,0 +1,15 @@
+{
+  "name": "upvc-viz-render",
+  "private": true,
+  "description": "Offline renderer for the Try at Home images (product frames, glass masks, sample rooms). Not served to visitors.",
+  "type": "module",
+  "scripts": {
+    "render": "node render.mjs"
+  },
+  "dependencies": {
+    "playwright-core": "1.57.0",
+    "three": "^0.187.0",
+    "three-gpu-pathtracer": "^0.0.28",
+    "three-mesh-bvh": "^0.9.17"
+  }
+}

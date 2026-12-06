@@ -110,6 +110,7 @@
 .viz-toggles { display: flex; gap: 8px; flex-wrap: wrap; }
 .viz-toggle { display: inline-flex; align-items: center; gap: 6px; padding: 9px 14px; border-radius: 999px; background: rgba(255, 255, 255, 0.08); font-size: 13px; font-weight: 700; }
 .viz-toggle .material-icons-outlined { font-size: 18px; }
+.viz-toggle.is-on { background: var(--red); }
 
 .viz-actions { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; padding: 0 14px; }
 @media (min-width: 1024px) { .viz-actions { padding: 8px 20px 0; border-top: 1px solid rgba(255, 255, 255, 0.08); padding-top: 18px; } }
