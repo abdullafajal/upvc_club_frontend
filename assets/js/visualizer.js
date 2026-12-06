@@ -24,7 +24,7 @@
     type: F.TYPES.some((t) => t.id === params.get("type")) ? params.get("type") : "sliding-window",
     finish: F.FINISHES.some((t) => t.id === params.get("finish")) ? params.get("finish") : "white",
     glass: F.GLASSES.some((t) => t.id === params.get("glass")) ? params.get("glass") : "clear",
-    opacity: 1, brightness: 1,
+    opacity: 1, brightness: 1, match: true, realism: 1, sample: false,
     corners: null, // normalised [[x,y] x4] TL, TR, BR, BL (0..1 of stage)
     source: null, // 'camera' | 'photo'
     facing: "environment", stream: null, paused: false, productName: "", tab: "style",
@@ -120,12 +120,35 @@
     const vs = "attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}";
     const fs = `precision highp float;
       uniform sampler2D t; uniform mat3 m; uniform vec2 res; uniform float scale; uniform float alpha;
+      uniform vec3 tint; uniform float gain; uniform float shade; uniform float grain; uniform float seed;
+      uniform vec2 qsize; uniform float soft;
+      float hash(vec2 q){ return fract(sin(dot(q, vec2(12.9898, 78.233)) + seed) * 43758.5453); }
       void main(){
         vec2 p = vec2(gl_FragCoord.x, res.y - gl_FragCoord.y) / scale;
         vec3 uv = m * vec3(p, 1.0);
+        if (uv.z <= 0.0) discard;
         vec2 st = uv.xy / uv.z;
-        if (uv.z <= 0.0 || st.x < 0.0 || st.y < 0.0 || st.x > 1.0 || st.y > 1.0) discard;
-        gl_FragColor = texture2D(t, st) * alpha;
+        // distance outside the quad, in screen px: draw a thin soft sealant / contact seam
+        vec2 o = max(-st, st - 1.0) * qsize;
+        float out_ = max(o.x, o.y);
+        if (out_ > 0.0) {
+          float sw = max(1.0, min(qsize.x, qsize.y) * 0.006);
+          if (out_ > sw) discard;
+          float a = 0.28 * shade * (1.0 - out_ / sw) * alpha;
+          gl_FragColor = vec4(0.0, 0.0, 0.0, a);
+          return;
+        }
+        vec4 c = texture2D(t, st, soft);
+        // match room light: colour cast + exposure
+        c.rgb *= tint * gain;
+        // the wall reveal shades the frame edges, mostly from above (light comes from the ceiling/window)
+        vec2 d = st * qsize, e = (1.0 - st) * qsize;
+        float w = max(2.0, min(qsize.x, qsize.y) * 0.035);
+        float occ = 0.55 * exp(-d.y / w) + 0.3 * exp(-d.x / w) + 0.22 * exp(-e.x / w) + 0.12 * exp(-e.y / (w * 0.6));
+        c.rgb *= 1.0 - clamp(occ * shade, 0.0, 0.7);
+        // sensor grain, so the render does not look cleaner than the photo
+        c.rgb += (hash(gl_FragCoord.xy) - 0.5) * grain * c.a;
+        gl_FragColor = c * alpha;
       }`;
     const sh = (type, src) => { const o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o); return o; };
     const prog = gl.createProgram();
@@ -140,7 +163,7 @@
     gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
     const tex = gl.createTexture();
     const u = (n) => gl.getUniformLocation(prog, n);
-    const U = { m: u("m"), res: u("res"), scale: u("scale"), alpha: u("alpha") };
+    const U = { m: u("m"), res: u("res"), scale: u("scale"), alpha: u("alpha"), tint: u("tint"), gain: u("gain"), shade: u("shade"), grain: u("grain"), seed: u("seed"), qsize: u("qsize"), soft: u("soft") };
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     let hasTex = false;
     return {
@@ -160,7 +183,7 @@
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
         hasTex = true;
       },
-      render(quad, scale, alpha) {
+      render(quad, scale, o) {
         gl.viewport(0, 0, canvas.width, canvas.height);
         gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
         if (!hasTex || !quad) return;
@@ -170,7 +193,15 @@
         gl.uniformMatrix3fv(U.m, false, new Float32Array([inv[0], inv[3], inv[6], inv[1], inv[4], inv[7], inv[2], inv[5], inv[8]]));
         gl.uniform2f(U.res, canvas.width, canvas.height);
         gl.uniform1f(U.scale, scale);
-        gl.uniform1f(U.alpha, alpha);
+        gl.uniform1f(U.alpha, o.alpha);
+        const L = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+        gl.uniform2f(U.qsize, (L(quad[0], quad[1]) + L(quad[3], quad[2])) / 2 * scale, (L(quad[0], quad[3]) + L(quad[1], quad[2])) / 2 * scale);
+        gl.uniform3f(U.tint, o.tint[0], o.tint[1], o.tint[2]);
+        gl.uniform1f(U.gain, o.gain);
+        gl.uniform1f(U.shade, o.shade);
+        gl.uniform1f(U.grain, o.grain);
+        gl.uniform1f(U.seed, o.seed || 0);
+        gl.uniform1f(U.soft, o.soft || 0);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       },
       clear() { gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); },
@@ -197,6 +228,87 @@
     const maxSide = 1400;
     const scale = maxSide / Math.max(type.w, type.h);
     const w = Math.round(type.w * scale), h = Math.round(type.h * scale);
+    // Photoreal frames are pre-rendered (see _tools/viz-render); the 2D artwork is only a fallback.
+    if (window.UPVC_VIZ) {
+      return Promise.all([loadImg(vizUrl(`frames/${state.type}-${state.finish}`)), loadImg(vizUrl(`glass/${state.type}`))])
+        .then(([frame, mask]) => {
+          if (job !== rasterJob) return;
+          const c = composeProduct(frame, mask, state.glass);
+          applyBrightness(c);
+          raster = c;
+          if (glr) glr.setImage(c);
+          el.stage.classList.add("viz-photo-real");
+          draw();
+        })
+        .catch(() => { if (job === rasterJob) return svgRaster(job, w, h); });
+    }
+    return svgRaster(job, w, h);
+  }
+
+  /* ---------------- pre-rendered product images ---------------- */
+  const vizUrl = (name) => `./assets/img/viz/${name}.webp?v=${window.UPVC_VIZ.v}`;
+  const imgCache = new Map();
+  function loadImg(url) {
+    if (!imgCache.has(url)) {
+      imgCache.set(url, new Promise((res, rej) => {
+        const i = new Image();
+        i.decoding = "async";
+        i.onload = () => res(i);
+        i.onerror = () => { imgCache.delete(url); rej(new Error("image " + url)); };
+        i.src = url;
+      }));
+    }
+    return imgCache.get(url);
+  }
+  // Glass is tinted here from one mask per style, so 7 finishes x 5 glasses need only 7 frame images.
+  const GLASS_LOOK = {
+    clear: { tint: "rgba(200,226,238,0.13)", sheen: 0.28 },
+    tinted: { tint: "rgba(42,50,58,0.58)", sheen: 0.22 },
+    bronze: { tint: "rgba(104,70,38,0.52)", sheen: 0.22 },
+    reflective: { tint: "rgba(52,92,138,0.66)", sheen: 0.42 },
+    frosted: { tint: "rgba(236,240,243,0.86)", sheen: 0.12 },
+  };
+  function composeProduct(frame, mask, glassId) {
+    const w = frame.naturalWidth, h = frame.naturalHeight;
+    const look = GLASS_LOOK[glassId] || GLASS_LOOK.clear;
+    const c = document.createElement("canvas");
+    c.width = w; c.height = h;
+    const x = c.getContext("2d");
+    const layer = (paint) => {
+      const g = document.createElement("canvas");
+      g.width = w; g.height = h;
+      const gx = g.getContext("2d");
+      gx.drawImage(mask, 0, 0, w, h);
+      gx.globalCompositeOperation = "source-in";
+      paint(gx);
+      x.drawImage(g, 0, 0);
+    };
+    // body tint, slightly lighter towards the top like real glazing against the sky
+    layer((gx) => {
+      gx.fillStyle = look.tint; gx.fillRect(0, 0, w, h);
+      gx.globalCompositeOperation = "source-atop"; // add the gradient on top of the tint, not instead of it
+      const v = gx.createLinearGradient(0, 0, 0, h);
+      v.addColorStop(0, "rgba(255,255,255,0.06)"); v.addColorStop(1, "rgba(255,255,255,0)");
+      gx.fillStyle = v; gx.fillRect(0, 0, w, h);
+    });
+    // soft diagonal reflections
+    layer((gx) => {
+      const k = look.sheen, d = gx.createLinearGradient(0, 0, w, h);
+      d.addColorStop(0, "rgba(255,255,255,0)");
+      d.addColorStop(0.26, "rgba(255,255,255,0)");
+      d.addColorStop(0.31, `rgba(255,255,255,${k})`);
+      d.addColorStop(0.38, `rgba(255,255,255,${k * 0.3})`);
+      d.addColorStop(0.43, "rgba(255,255,255,0)");
+      d.addColorStop(0.47, `rgba(255,255,255,${k * 0.55})`);
+      d.addColorStop(0.5, "rgba(255,255,255,0)");
+      d.addColorStop(1, "rgba(255,255,255,0)");
+      gx.fillStyle = d; gx.fillRect(0, 0, w, h);
+    });
+    x.drawImage(frame, 0, 0, w, h);
+    return c;
+  }
+
+  function svgRaster(job, w, h) {
     const svg = F.svg(state.type, { finish: state.finish, glass: state.glass, width: w, height: h });
     const img = new Image();
     img.decoding = "async";
@@ -207,12 +319,7 @@
         c.width = w; c.height = h;
         const x = c.getContext("2d");
         x.drawImage(img, 0, 0, w, h);
-        const b = state.brightness;
-        if (Math.abs(b - 1) > 0.01) {
-          x.globalCompositeOperation = "source-atop";
-          x.fillStyle = b < 1 ? `rgba(0,0,0,${(1 - b).toFixed(3)})` : `rgba(255,255,255,${Math.min(0.6, b - 1).toFixed(3)})`;
-          x.fillRect(0, 0, w, h);
-        }
+        applyBrightness(c);
         raster = c;
         if (glr) glr.setImage(c);
         draw();
@@ -223,6 +330,75 @@
     });
   }
 
+  /* ---------------- room light matching ---------------- */
+  // Average colour and brightness of the wall around the frame, so the product picks up the room's light.
+  const light = { tint: [1, 1, 1], gain: 1 };
+  const probe = document.createElement("canvas");
+  probe.width = probe.height = 32;
+  const probeCtx = probe.getContext("2d", { willReadFrequently: true });
+  function sampleLight() {
+    if (!state.source || !state.corners) return;
+    const media = state.source === "camera" ? el.video : el.photo;
+    const r = mediaRect();
+    if (!r.s) return;
+    const q = quadPx();
+    const xs = q.map((p) => p[0]), ys = q.map((p) => p[1]);
+    let x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+    const pad = Math.max(x1 - x0, y1 - y0) * 0.35;
+    x0 = Math.max(r.x, x0 - pad); y0 = Math.max(r.y, y0 - pad); x1 = Math.min(r.x + r.w, x1 + pad); y1 = Math.min(r.y + r.h, y1 + pad);
+    if (x1 - x0 < 4 || y1 - y0 < 4) return;
+    try {
+      probeCtx.drawImage(media, (x0 - r.x) / r.s, (y0 - r.y) / r.s, (x1 - x0) / r.s, (y1 - y0) / r.s, 0, 0, 32, 32);
+      const d = probeCtx.getImageData(0, 0, 32, 32).data;
+      let R = 0, G = 0, Bl = 0, n = 0;
+      for (let j = 0; j < 32; j++) for (let i = 0; i < 32; i++) {
+        const sx = x0 + ((i + 0.5) / 32) * (x1 - x0), sy = y0 + ((j + 0.5) / 32) * (y1 - y0);
+        if (inside([sx, sy], q)) continue; // ignore what is seen through the opening
+        const k = (j * 32 + i) * 4;
+        const lin = (v) => Math.pow(v / 255, 2.2);
+        R += lin(d[k]); G += lin(d[k + 1]); Bl += lin(d[k + 2]); n++;
+      }
+      if (!n) return;
+      R /= n; G /= n; Bl /= n;
+      const lum = 0.2126 * R + 0.7152 * G + 0.0722 * Bl;
+      const m = (R + G + Bl) / 3 || 1;
+      const cast = 0.18; // how much of the wall's colour cast to borrow (subtle: walls are often tinted)
+      light.tint = [R, G, Bl].map((v) => 1 + (v / m - 1) * cast);
+      // a typical lit wall (~0.35 linear) leaves the product as rendered
+      const lumS = Math.pow(lum, 1 / 2.2);
+      light.gain = Math.max(0.55, Math.min(1.08, 0.5 + lumS * 0.78));
+    } catch (e) { /* tainted or not ready */ }
+  }
+  let lightTimer = 0;
+  function scheduleLight() {
+    clearTimeout(lightTimer);
+    lightTimer = setTimeout(() => { sampleLight(); draw(); }, 120);
+  }
+  setInterval(() => { if (state.source === "camera" && !state.paused && state.match && !document.hidden) { sampleLight(); draw(); } }, 700);
+
+  function glOpts() {
+    const on = state.match;
+    return {
+      alpha: state.opacity,
+      tint: on ? light.tint : [1, 1, 1],
+      gain: on ? light.gain : 1,
+      shade: state.realism,
+      grain: state.realism * 0.045,
+      soft: 0.35 * state.realism,
+      seed: Math.random() * 100,
+    };
+  }
+
+  function applyBrightness(c) {
+    const b = state.brightness;
+    if (Math.abs(b - 1) <= 0.01) return;
+    const x = c.getContext("2d");
+    x.globalCompositeOperation = "source-atop";
+    x.fillStyle = b < 1 ? `rgba(0,0,0,${(1 - b).toFixed(3)})` : `rgba(255,255,255,${Math.min(0.6, b - 1).toFixed(3)})`;
+    x.fillRect(0, 0, c.width, c.height);
+    x.globalCompositeOperation = "source-over";
+  }
+
   /* ---------------- drawing ---------------- */
   let raf = 0, fast = false;
   function draw() {
@@ -231,7 +407,7 @@
       if (!state.corners) { if (glr) glr.clear(); return; }
       const q = quadPx();
       if (glr) {
-        glr.render(raster ? q : null, DPR, state.opacity);
+        glr.render(raster ? q : null, DPR, glOpts());
       } else {
         const ctx = el.canvas.getContext("2d");
         ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -299,7 +475,7 @@
         draw();
       };
       const up = () => {
-        hd.classList.remove("is-drag"); fast = false; draw();
+        hd.classList.remove("is-drag"); fast = false; scheduleLight();
         hd.removeEventListener("pointermove", move); hd.removeEventListener("pointerup", up); hd.removeEventListener("pointercancel", up);
       };
       hd.addEventListener("pointermove", move); hd.addEventListener("pointerup", up); hd.addEventListener("pointercancel", up);
@@ -328,7 +504,7 @@
   const endPointer = (e) => {
     if (!pointers.has(e.pointerId)) return;
     pointers.delete(e.pointerId);
-    if (pointers.size) startGesture(); else { gesture = null; fast = false; draw(); }
+    if (pointers.size) startGesture(); else { gesture = null; fast = false; scheduleLight(); }
   };
   el.stage.addEventListener("pointerup", endPointer);
   el.stage.addEventListener("pointercancel", endPointer);
@@ -372,7 +548,7 @@
     const cx = q.reduce((s, p) => s + p[0], 0) / 4, cy = q.reduce((s, p) => s + p[1], 0) / 4;
     const s = Math.exp(-e.deltaY * 0.0015);
     state.corners = q.map(([x, y]) => [(cx + (x - cx) * s) / W, (cy + (y - cy) * s) / H]);
-    hideHint(); draw();
+    hideHint(); scheduleLight();
   }, { passive: false });
 
   function hideHint() { el.hint.classList.add("is-gone"); }
@@ -396,6 +572,7 @@
       el.video.srcObject = stream;
       el.video.style.transform = state.facing === "user" ? "scaleX(-1)" : "";
       await el.video.play().catch(() => {});
+      state.sample = false;
       setSource("camera");
     } catch (err) {
       const name = err && err.name;
@@ -435,8 +612,10 @@
           state.corners = corners.map(([x, y]) => [(r.x + x * r.w) / W, (r.y + y * r.h) / H]);
           draw();
         }
+        scheduleLight();
         resolve();
       };
+      el.photo.onerror = () => { showError("Couldn't load that picture. Please try again."); resolve(); };
       el.photo.src = src;
     });
   }
@@ -444,65 +623,25 @@
   el.file.addEventListener("change", () => {
     const f = el.file.files && el.file.files[0];
     if (!f) return;
+    state.sample = false; sampleJob++;
     const url = URL.createObjectURL(f);
     loadPhoto(url);
     el.file.value = "";
   });
 
-  /* Sample room, drawn procedurally so it works offline */
-  function sampleRoom() {
-    const c = document.createElement("canvas");
-    const w = 1600, h = 1200;
-    c.width = w; c.height = h;
-    const x = c.getContext("2d");
-    let g = x.createLinearGradient(0, 0, 0, h);
-    g.addColorStop(0, "#e2d8c8"); g.addColorStop(1, "#cbbda8");
-    x.fillStyle = g; x.fillRect(0, 0, w, h);
-    // opening
-    const o = { x: 430, y: 230, w: 740, h: 560 };
-    g = x.createLinearGradient(0, o.y, 0, o.y + o.h);
-    g.addColorStop(0, "#7fb0dc"); g.addColorStop(0.7, "#cfe0ea"); g.addColorStop(1, "#e9dcc4");
-    x.fillStyle = g; x.fillRect(o.x, o.y, o.w, o.h);
-    // skyline
-    x.fillStyle = "#9fb3c4";
-    [[0, 260], [70, 330], [150, 220], [230, 300], [330, 250], [420, 360], [520, 280], [610, 330], [680, 240]].forEach(([dx, bh]) => x.fillRect(o.x + dx, o.y + o.h - bh, 80, bh));
-    x.fillStyle = "#7f9a76";
-    x.beginPath(); x.moveTo(o.x, o.y + o.h);
-    for (let i = 0; i <= 20; i++) x.lineTo(o.x + (i / 20) * o.w, o.y + o.h - 70 - Math.sin(i * 1.3) * 26);
-    x.lineTo(o.x + o.w, o.y + o.h); x.fill();
-    // reveal / plaster depth
-    x.fillStyle = "rgba(0,0,0,0.12)"; x.fillRect(o.x - 18, o.y - 18, o.w + 36, 18); x.fillRect(o.x - 18, o.y, 18, o.h);
-    x.fillStyle = "#efe7da"; x.fillRect(o.x - 30, o.y + o.h, o.w + 60, 26);
-    // floor
-    g = x.createLinearGradient(0, 960, 0, h);
-    g.addColorStop(0, "#9b7f60"); g.addColorStop(1, "#7a6248");
-    x.fillStyle = g; x.fillRect(0, 960, w, h - 960);
-    x.strokeStyle = "rgba(0,0,0,0.08)"; x.lineWidth = 3;
-    for (let i = -10; i < 30; i++) { x.beginPath(); x.moveTo(i * 120, h); x.lineTo(w / 2 + (i - 10) * 30, 960); x.stroke(); }
-    x.fillStyle = "#e9e1d4"; x.fillRect(0, 945, w, 18);
-    // sofa
-    x.fillStyle = "#3f4a5c"; roundRect(x, 140, 820, 560, 210, 30); x.fill();
-    x.fillStyle = "#4b5870"; roundRect(x, 170, 760, 500, 120, 26); x.fill();
-    x.fillStyle = "#2f3848"; x.fillRect(170, 1030, 16, 40); x.fillRect(674, 1030, 16, 40);
-    x.fillStyle = "#c56a46"; roundRect(x, 210, 790, 120, 90, 18); x.fill();
-    // plant
-    x.fillStyle = "#b28a62"; roundRect(x, 1270, 900, 120, 140, 16); x.fill();
-    x.fillStyle = "#4f7a4a";
-    for (let i = 0; i < 9; i++) { x.beginPath(); x.ellipse(1330 + Math.cos(i) * 60, 840 - i * 26, 30, 70, i * 0.7, 0, Math.PI * 2); x.fill(); }
-    // lamp
-    x.strokeStyle = "#2a2a2a"; x.lineWidth = 6; x.beginPath(); x.moveTo(1180, 1060); x.lineTo(1180, 640); x.stroke();
-    x.fillStyle = "#f1e3c2"; x.beginPath(); x.moveTo(1130, 640); x.lineTo(1230, 640); x.lineTo(1210, 560); x.lineTo(1150, 560); x.fill();
-    // soft vignette
-    g = x.createRadialGradient(w / 2, h / 2, h * 0.3, w / 2, h / 2, h);
-    g.addColorStop(0, "rgba(0,0,0,0)"); g.addColorStop(1, "rgba(0,0,0,0.25)");
-    x.fillStyle = g; x.fillRect(0, 0, w, h);
-    return { src: c.toDataURL("image/jpeg", 0.9), corners: [[o.x / w, o.y / h], [(o.x + o.w) / w, o.y / h], [(o.x + o.w) / w, (o.y + o.h) / h], [o.x / w, (o.y + o.h) / h]] };
-  }
-  function roundRect(x, a, b, w, h, r) { x.beginPath(); x.moveTo(a + r, b); x.arcTo(a + w, b, a + w, b + h, r); x.arcTo(a + w, b + h, a, b + h, r); x.arcTo(a, b + h, a, b, r); x.arcTo(a, b, a + w, b, r); x.closePath(); }
-
-  function useSample() {
-    const s = sampleRoom();
-    return loadPhoto(s.src, s.corners);
+  /* Sample scenes: a simple matching room for each product (living room for
+     windows, garden door, bathroom for the shower, office for partitions…),
+     rendered in 3D with an opening exactly the size of the product. */
+  let sampleJob = 0;
+  async function useSample() {
+    const job = ++sampleJob;
+    el.error.classList.remove("is-on");
+    const rooms = window.UPVC_VIZ && window.UPVC_VIZ.rooms;
+    const corners = rooms && (rooms[state.type] || rooms["sliding-window"]);
+    if (!corners) { showError("The sample rooms could not be loaded. Please open the camera or upload a photo instead."); return; }
+    const entry = { url: vizUrl(`rooms/${rooms[state.type] ? state.type : "sliding-window"}`), corners };
+    await loadPhoto(entry.url, entry.corners);
+    if (job === sampleJob) state.sample = true;
   }
 
   /* where the media is drawn inside the stage */
@@ -546,7 +685,7 @@
       const r2 = glr ? createGL(gc) : null;
       if (r2) {
         r2.setImage(raster);
-        r2.render(q, 1, state.opacity);
+        r2.render(q, 1, glOpts());
         x.drawImage(gc, 0, 0);
       } else {
         x.globalAlpha = state.opacity;
@@ -645,9 +784,11 @@
       h = `<div class="viz-sliders">
           <label class="viz-slider">Visibility<input type="range" min="40" max="100" value="${Math.round(state.opacity * 100)}" data-range="opacity"><output>${Math.round(state.opacity * 100)}%</output></label>
           <label class="viz-slider">Brightness<input type="range" min="50" max="140" value="${Math.round(state.brightness * 100)}" data-range="brightness"><output>${Math.round(state.brightness * 100)}%</output></label>
+          <label class="viz-slider">Blend in<input type="range" min="0" max="150" value="${Math.round(state.realism * 100)}" data-range="realism"><output>${Math.round(state.realism * 100)}%</output></label>
           <div class="viz-toggles">
             <button class="viz-toggle" data-act="reset"><span class="material-icons-outlined">restart_alt</span>Reset position</button>
             <button class="viz-toggle" data-act="square"><span class="material-icons-outlined">crop_free</span>Straighten</button>
+            <button class="viz-toggle${state.match ? " is-on" : ""}" data-act="match" aria-pressed="${state.match}"><span class="material-icons-outlined">wb_sunny</span>Match room light</button>
           </div>
         </div>`;
     }
@@ -659,9 +800,15 @@
     if (!b) return;
     if (b.dataset.act === "reset") { resetCorners(); return; }
     if (b.dataset.act === "square") { refitForType(); draw(); return; }
+    if (b.dataset.act === "match") {
+      state.match = !state.match;
+      b.classList.toggle("is-on", state.match); b.setAttribute("aria-pressed", String(state.match));
+      if (state.match) sampleLight();
+      draw(); return;
+    }
     const k = b.dataset.set, v = b.dataset.val;
     state[k] = v;
-    if (k === "type") { refitForType(); }
+    if (k === "type") { if (state.sample && state.source === "photo") useSample(); else refitForType(); }
     $$(`[data-set="${k}"]`, el.opts).forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.val === v)));
     if (k === "finish" && state.tab === "style") renderOpts();
     rasterize();
@@ -728,5 +875,5 @@
   boot();
 
   // expose for debugging/tests
-  window.UPVCVisualizer = { state, capture, useSample, draw, homography };
+  window.UPVCVisualizer = { state, capture, useSample, draw, homography, rasterize, get raster() { return raster; } };
 })();

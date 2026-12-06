@@ -1,4 +1,4 @@
-const CACHE_NAME = 'upvc-club-d7a743ab3d';
+const CACHE_NAME = 'upvc-club-a822411b4b';
 
 // Core assets cached on install (versioned via ?v= in the HTML)
 const PRECACHE_ASSETS = [
@@ -6,12 +6,12 @@ const PRECACHE_ASSETS = [
   './index.html',
   './visualizer.html',
   './manifest.json',
-  './assets/css/site.css?v=d7a743ab3d',
-  './assets/css/visualizer.css?v=d7a743ab3d',
-  './assets/js/api.js?v=d7a743ab3d',
-  './assets/js/site.js?v=d7a743ab3d',
-  './assets/js/frames.js?v=d7a743ab3d',
-  './assets/js/visualizer.js?v=d7a743ab3d',
+  './assets/css/site.css?v=a822411b4b',
+  './assets/css/visualizer.css?v=a822411b4b',
+  './assets/js/api.js?v=a822411b4b',
+  './assets/js/site.js?v=a822411b4b',
+  './assets/js/frames.js?v=a822411b4b',
+  './assets/js/visualizer.js?v=a822411b4b',
   './assets/vendor/gsap.min.js',
   './assets/vendor/ScrollTrigger.min.js',
   './assets/vendor/SplitText.min.js',

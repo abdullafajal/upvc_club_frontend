@@ -40,7 +40,9 @@ def _asset_version() -> str:
     """Content hash of the CSS/JS, so every change gets a new ?v= and caches never serve stale files."""
     import hashlib
     h = hashlib.sha1()
-    for f in sorted([*Path(__file__).resolve().parent.glob("assets/css/*.css"), *Path(__file__).resolve().parent.glob("assets/js/*.js")]):
+    here = Path(__file__).resolve().parent
+    # pre-rendered Try at Home images are referenced with ?v= too, so a re-render busts caches
+    for f in sorted([*here.glob("assets/css/*.css"), *here.glob("assets/js/*.js"), *here.glob("assets/img/viz/teaser/*.webp")]):
         h.update(f.name.encode()); h.update(f.read_bytes())
     return h.hexdigest()[:10]
 
@@ -231,7 +233,7 @@ def render(meta: dict, head: str, body: str, scripts: str, ld_nodes: list, body_
     for token, frag in re.findall(r"(\{\{include:([\w.-]+)\}\})", body):
         body = body.replace(token, (SRC / frag).read_text())
     body = body.replace("{{faq}}", faq_html()).replace("{{areas}}", areas_html())
-    head, scripts = head.replace("{{version}}", VERSION), scripts.replace("{{version}}", VERSION)
+    head, scripts, body = head.replace("{{version}}", VERSION), scripts.replace("{{version}}", VERSION), body.replace("{{version}}", VERSION)
 
     layout = (SRC / "layout.html").read_text()
     values = {
